@@ -11,7 +11,7 @@ import qs.modules.common.functions
 Singleton {
     id: root
 
-    readonly property MprisPlayer activePlayer: MprisController.activePlayer
+    readonly property var activePlayer: YouTubeMusic.active ? YouTubeMusic.playerAdapter : MprisController.activePlayer
 
     property var lyricsLines: []
     property int activeIndex: -1

@@ -916,6 +916,7 @@ Singleton {
                 }
                 property JsonObject media: JsonObject {
                     property bool enable: true
+                    property string viewMode: "ytmusic"
                     property bool artColors: false
                     property string artShape: "Oval"
                     property bool showLyrics: true

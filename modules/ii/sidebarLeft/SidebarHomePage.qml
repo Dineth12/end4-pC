@@ -23,7 +23,7 @@ Item {
             .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         return upcoming.length > 0 ? upcoming[0] : null;
     }
-    readonly property var player: MprisController.activePlayer
+    readonly property var player: YouTubeMusic.active ? YouTubeMusic.playerAdapter : MprisController.activePlayer
 
     function styleFor(key) {
         switch (key) {

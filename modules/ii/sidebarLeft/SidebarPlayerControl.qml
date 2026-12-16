@@ -4,6 +4,7 @@ import qs.modules.common.models
 import qs.modules.common.widgets
 import qs.services
 import qs.modules.common.functions
+import qs.modules.ii.sidebarLeft.ytmusic
 import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
@@ -28,8 +29,10 @@ Item {
     //     return !service.includes("org.mpris.mediaplayer2.chromium.instance")
     // })
 
-    // Currently selected player
-    property var player: availablePlayers[root.currentPlayerIndex] ?? availablePlayers[0]
+    // Currently selected player (built-in YouTube Music or MPRIS)
+    property var mprisPlayer: availablePlayers[root.currentPlayerIndex] ?? availablePlayers[0] ?? null
+    property var player: YouTubeMusic.active ? YouTubeMusic.playerAdapter : root.mprisPlayer
+    property bool ytMusicMode: (Config.options.sidebar.media.viewMode ?? "ytmusic") === "ytmusic"
     property var artUrl: player?.trackArtUrl ?? ""
     property string artDownloadLocation: Directories.coverArt
     property bool showLyrics: Config.options.sidebar.media.showLyrics ?? true
@@ -155,8 +158,81 @@ Item {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: parent.height * 0.04
             spacing: 0
+
+            // ── Mode Switcher (Now Playing | YouTube Music) ──
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
+                Layout.preferredHeight: 36
+                radius: Appearance.rounding.full
+                color: ColorUtils.transparentize(Appearance.colors.colLayer2, 0.35)
+                border.width: 1
+                border.color: Appearance.colors.colLayer0Border
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    spacing: 4
+
+                    Repeater {
+                        model: [
+                            { key: "ytmusic", label: Translation.tr("YouTube Music"), icon: "library_music" },
+                            { key: "player", label: Translation.tr("Now Playing"), icon: "music_note" }
+                        ]
+                        delegate: RippleButton {
+                            required property var modelData
+                            readonly property bool selected: (Config.options.sidebar.media.viewMode ?? "ytmusic") === modelData.key
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: selected ? Appearance.colors.colPrimary : "transparent"
+                            colBackgroundHover: selected ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer3Hover
+                            onClicked: Config.options.sidebar.media.viewMode = modelData.key
+
+                            contentItem: Row {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.icon
+                                    iconSize: 16
+                                    fill: selected ? 1 : 0
+                                    color: selected ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+                                }
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.label
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: selected ? Font.DemiBold : Font.Medium
+                                    color: selected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Stacked Content: YouTube Music Browse vs Now Playing ──
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                YtMusicBrowseView {
+                    id: ytMusicView
+                    anchors.fill: parent
+                    visible: root.ytMusicMode
+                    blendedColors: root.blendedColors
+                    onOpenNowPlaying: Config.options.sidebar.media.viewMode = "player"
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: parent.height * 0.04
+                    visible: !root.ytMusicMode
+                    spacing: 0
 
             // ── Album art ──
             Item {
@@ -223,7 +299,7 @@ Item {
                 }
 
                 MaterialSymbol {
-                    visible: MprisController.activePlayer === null
+                    visible: root.player === null
                     anchors.centerIn: parent 
                     fill: 1
                     text: "music_note"
@@ -300,7 +376,7 @@ Item {
                 Lyrics {
                     id: lyricsComp
                     anchors.fill: parent
-                    opacity: (MprisController.activePlayer !== null && Config.options.sidebar.media.showLyrics) ? 1 : 0
+                    opacity: (root.player !== null && Config.options.sidebar.media.showLyrics) ? 1 : 0
                     textAlignment: Text.AlignHCenter
                     textColor: blendedColors.colOnLayer0
                     activeColor: blendedColors.colPrimary
@@ -431,7 +507,11 @@ Item {
                                     handleColor: blendedColors.colPrimary
                                     value: (sliderLoader.player?.position ?? 0) / (sliderLoader.player?.length ?? 1)
                                     onMoved: {
-                                        sliderLoader.player.position = value * sliderLoader.player.length
+                                        if (sliderLoader.player?.seekTo) {
+                                            sliderLoader.player.seekTo(value * sliderLoader.player.length)
+                                        } else if (sliderLoader.player) {
+                                            sliderLoader.player.position = value * sliderLoader.player.length
+                                        }
                                         lyricsComp.restartLyrics()
                                     }
                                 }
@@ -664,16 +744,31 @@ Item {
             // ── Player selector ──
             StyledComboBox {
                 id: playerSelector
-                visible: Mpris.players.values.length > 1
+                visible: root.availablePlayers.length > 1 || (YouTubeMusic.currentTrack !== null && root.availablePlayers.length > 0)
                 Layout.fillWidth: true
                 Layout.topMargin: 12
-                model: root.availablePlayers.map(p =>
-                     p.identity ?? p.desktopEntry ?? "Unknown"
-                )
-               currentIndex: root.currentPlayerIndex
+                model: [
+                    ...(YouTubeMusic.currentTrack !== null ? ["YouTube Music (Built-in)"] : []),
+                    ...root.availablePlayers.map(p => p.identity ?? p.desktopEntry ?? "Unknown")
+                ]
+                currentIndex: YouTubeMusic.currentTrack !== null
+                    ? (YouTubeMusic.active ? 0 : root.currentPlayerIndex + 1)
+                    : root.currentPlayerIndex
 
-    onActivated: index => {
-        root.currentPlayerIndex = index
+                onActivated: index => {
+                    if (YouTubeMusic.currentTrack !== null) {
+                        if (index === 0) {
+                            YouTubeMusic.active = true
+                        } else {
+                            YouTubeMusic.active = false
+                            root.currentPlayerIndex = index - 1
+                        }
+                    } else {
+                        YouTubeMusic.active = false
+                        root.currentPlayerIndex = index
+                    }
+                }
+            }
                 }
             }
         }
