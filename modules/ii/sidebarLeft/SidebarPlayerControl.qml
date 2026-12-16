@@ -163,10 +163,12 @@ Item {
             // ── Mode Switcher (Now Playing | YouTube Music) ──
             Rectangle {
                 Layout.fillWidth: true
+                Layout.fillHeight: false
                 Layout.topMargin: 10
                 Layout.leftMargin: 10
                 Layout.rightMargin: 10
                 Layout.preferredHeight: 36
+                Layout.maximumHeight: 36
                 radius: Appearance.rounding.full
                 color: ColorUtils.transparentize(Appearance.colors.colLayer2, 0.35)
                 border.width: 1

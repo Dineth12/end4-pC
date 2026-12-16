@@ -37,7 +37,10 @@ Item {
         // ── Top Search Bar + Account Icon ──
         RowLayout {
             Layout.fillWidth: true
+            Layout.fillHeight: false
             Layout.preferredHeight: 42
+            Layout.minimumHeight: 42
+            Layout.maximumHeight: 42
             spacing: 8
 
             RippleButton {
@@ -66,7 +69,10 @@ Item {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
+                Layout.fillHeight: false
+                Layout.preferredHeight: 40
+                Layout.maximumHeight: 40
+                Layout.alignment: Qt.AlignVCenter
                 radius: Appearance.rounding.full
                 color: Appearance.colors.colLayer2
                 border.width: searchField.activeFocus ? 1.5 : 1
@@ -87,7 +93,8 @@ Item {
                     TextInput {
                         id: searchField
                         Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
+                        Layout.fillHeight: true
+                        verticalAlignment: TextInput.AlignVCenter
                         color: Appearance.colors.colOnLayer0
                         selectionColor: Appearance.colors.colSecondaryContainer
                         selectedTextColor: Appearance.colors.colOnSecondaryContainer
@@ -205,7 +212,9 @@ Item {
         // ── Section Chips (when not inside a playlist) ──
         Flickable {
             Layout.fillWidth: true
+            Layout.fillHeight: false
             Layout.preferredHeight: 34
+            Layout.maximumHeight: 34
             visible: !root.inPlaylistMode && !root.inSearchMode
             contentWidth: chipsRow.implicitWidth
             contentHeight: height
@@ -256,6 +265,9 @@ Item {
         // ── Search Filter Chips ──
         Row {
             Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.preferredHeight: 30
+            Layout.maximumHeight: 30
             visible: root.inSearchMode && !root.inPlaylistMode
             spacing: 6
 
@@ -288,6 +300,7 @@ Item {
         // ── Error / Loading banner ──
         Rectangle {
             Layout.fillWidth: true
+            Layout.fillHeight: false
             visible: YouTubeMusic.errorMessage !== "" || YouTubeMusic.resolvingStream
             implicitHeight: statusRow.implicitHeight + 12
             radius: Appearance.rounding.normal
@@ -323,6 +336,7 @@ Item {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 120
 
             // 1. Playlist Detail View
             ColumnLayout {
@@ -815,6 +829,9 @@ Item {
         RippleButton {
             visible: YouTubeMusic.currentTrack !== null
             Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.preferredHeight: 62
+            Layout.maximumHeight: 62
             implicitHeight: 62
             buttonRadius: Appearance.rounding.normal
             colBackground: Appearance.colors.colPrimaryContainer
