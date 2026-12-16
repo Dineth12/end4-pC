@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -156,11 +157,20 @@ Item {
                     anchors.fill: parent
 
                     Rectangle {
+                        id: accountAvatarBox
                         anchors.fill: parent
                         anchors.margins: 2
-                        radius: Appearance.rounding.full
+                        radius: width / 2
                         color: "transparent"
-                        clip: true
+
+                        layer.enabled: (YouTubeMusic.account?.avatar ?? "") !== ""
+                        layer.effect: OpacityMask {
+                            maskSource: Rectangle {
+                                width: accountAvatarBox.width
+                                height: accountAvatarBox.height
+                                radius: width / 2
+                            }
+                        }
 
                         StyledImage {
                             anchors.fill: parent

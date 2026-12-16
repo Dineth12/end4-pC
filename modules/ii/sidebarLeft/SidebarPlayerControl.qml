@@ -125,7 +125,7 @@ Item {
             anchors.fill: parent
             cardRadius: parent.radius
             tint: root.artDominantColor
-            tintStrength: 0
+            tintStrength: 0.14
         }
 
         Image {
@@ -142,9 +142,9 @@ Item {
             id: blurArt
             anchors.fill: parent
             source: blurArtSource
-            radius: 80
-            opacity: 0.5
-            visible: root.blurredBackground && root.displayedArtFilePath !== ""
+            radius: 90
+            opacity: root.ytMusicMode ? 0.55 : 0.65
+            visible: root.displayedArtFilePath !== ""
 
             layer.enabled: blurArt.visible
             layer.effect: OpacityMask {
@@ -154,6 +154,12 @@ Item {
                     radius: background.radius
                 }
             }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: background.radius
+            color: ColorUtils.transparentize(Appearance.colors.colLayer0, root.ytMusicMode ? 0.35 : 0.55)
         }
 
         ColumnLayout {

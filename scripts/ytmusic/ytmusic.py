@@ -35,6 +35,7 @@ CLIENT_CONTEXT = {
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "quickshell" / "ytmusic"
 COOKIES_PATH = CACHE_DIR / "cookies.txt"
 HOME_CACHE_PATH = CACHE_DIR / "home_cache.json"
+STREAM_CACHE_PATH = CACHE_DIR / "stream_cache.json"
 YTM_RS_DIR = Path.home() / ".local" / "share" / "ytm-rs"
 
 SEARCH_PARAMS = {
@@ -759,6 +760,36 @@ def cmd_next(video_id: str, playlist_id: str = "") -> dict[str, Any]:
     return {"ok": True, "tracks": tracks}
 
 
+def _load_stream_cache(video_id: str) -> str | None:
+    if not STREAM_CACHE_PATH.is_file():
+        return None
+    try:
+        cache = json.loads(STREAM_CACHE_PATH.read_text(encoding="utf-8"))
+        entry = cache.get(video_id)
+        if isinstance(entry, dict) and entry.get("url") and time.time() < float(entry.get("expiresAt", 0)):
+            return str(entry["url"])
+    except Exception:
+        pass
+    return None
+
+
+def _save_stream_cache(video_id: str, url: str) -> None:
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache: dict[str, Any] = {}
+        if STREAM_CACHE_PATH.is_file():
+            try:
+                cache = json.loads(STREAM_CACHE_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                cache = {}
+        now = time.time()
+        cache = {k: v for k, v in cache.items() if isinstance(v, dict) and now < float(v.get("expiresAt", 0))}
+        cache[video_id] = {"url": url, "expiresAt": now + 1800}
+        STREAM_CACHE_PATH.write_text(json.dumps(cache), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def cmd_resolve(video_id: str) -> dict[str, Any]:
     """Resolve playable audio URL or local downloaded file path for a videoId."""
     dl_file = YTM_RS_DIR / "downloads.json"
@@ -771,29 +802,55 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
         except Exception:
             pass
 
+    cached_url = _load_stream_cache(video_id)
+    if cached_url:
+        return {"ok": True, "url": cached_url, "local": False}
+
     ytdlp = find_ytdlp()
     if not ytdlp:
         return {"ok": False, "error": "yt-dlp not found. Install yt-dlp to stream YouTube Music."}
 
-    cmd = [
+    watch_url = f"https://music.youtube.com/watch?v={video_id}"
+    base_cmd = [
         ytdlp,
         "-f",
         "bestaudio[ext=m4a]/bestaudio/best",
         "-g",
         "--no-playlist",
         "--no-warnings",
+        "--socket-timeout",
+        "10",
     ]
+
+    # Try fast cookie-less mobile/VR clients first (avoids slow EJS/web challenge when signed in)
+    fast_cmd = base_cmd + ["--extractor-args", "youtube:player_client=android_vr,android_sdkless", watch_url]
+    last_err = "Failed to extract audio stream"
+    try:
+        proc = subprocess.run(fast_cmd, capture_output=True, text=True, timeout=18)
+        if proc.returncode == 0 and proc.stdout.strip():
+            stream_url = proc.stdout.strip().splitlines()[0].strip()
+            _save_stream_cache(video_id, stream_url)
+            return {"ok": True, "url": stream_url, "local": False}
+        if proc.stderr:
+            last_err = proc.stderr.strip().splitlines()[-1]
+    except subprocess.TimeoutExpired:
+        last_err = "Stream lookup timed out"
+
+    # Fallback with user cookies (for age-restricted/private tracks)
     if COOKIES_PATH.is_file():
-        cmd.extend(["--cookies", str(COOKIES_PATH)])
-    cmd.append(f"https://music.youtube.com/watch?v={video_id}")
+        cookie_cmd = base_cmd + ["--cookies", str(COOKIES_PATH), watch_url]
+        try:
+            proc2 = subprocess.run(cookie_cmd, capture_output=True, text=True, timeout=20)
+            if proc2.returncode == 0 and proc2.stdout.strip():
+                stream_url = proc2.stdout.strip().splitlines()[0].strip()
+                _save_stream_cache(video_id, stream_url)
+                return {"ok": True, "url": stream_url, "local": False}
+            if proc2.stderr:
+                last_err = proc2.stderr.strip().splitlines()[-1]
+        except subprocess.TimeoutExpired:
+            last_err = "Cookie stream lookup timed out"
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
-    if proc.returncode != 0 or not proc.stdout.strip():
-        err = (proc.stderr or "Failed to extract audio stream").strip().splitlines()[-1]
-        return {"ok": False, "error": err}
-
-    stream_url = proc.stdout.strip().splitlines()[0].strip()
-    return {"ok": True, "url": stream_url, "local": False}
+    return {"ok": False, "error": last_err}
 
 
 def cmd_import_browser(browser: str) -> dict[str, Any]:

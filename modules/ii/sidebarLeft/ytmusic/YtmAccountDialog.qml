@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -35,11 +36,20 @@ Popup {
             spacing: 10
 
             Rectangle {
+                id: dialogAvatarBox
                 Layout.preferredWidth: 42
                 Layout.preferredHeight: 42
-                radius: Appearance.rounding.full
+                radius: width / 2
                 color: Appearance.colors.colPrimaryContainer
-                clip: true
+
+                layer.enabled: (YouTubeMusic.account?.avatar ?? "") !== ""
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle {
+                        width: dialogAvatarBox.width
+                        height: dialogAvatarBox.height
+                        radius: width / 2
+                    }
+                }
 
                 StyledImage {
                     anchors.fill: parent
