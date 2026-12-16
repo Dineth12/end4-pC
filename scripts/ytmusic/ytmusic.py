@@ -766,7 +766,7 @@ def _load_stream_cache(video_id: str) -> str | None:
     try:
         cache = json.loads(STREAM_CACHE_PATH.read_text(encoding="utf-8"))
         entry = cache.get(video_id)
-        if isinstance(entry, dict) and entry.get("url") and time.time() < float(entry.get("expiresAt", 0)):
+        if isinstance(entry, dict) and entry.get("v") == 2 and entry.get("url") and time.time() < float(entry.get("expiresAt", 0)):
             return str(entry["url"])
     except Exception:
         pass
@@ -784,7 +784,7 @@ def _save_stream_cache(video_id: str, url: str) -> None:
                 cache = {}
         now = time.time()
         cache = {k: v for k, v in cache.items() if isinstance(v, dict) and now < float(v.get("expiresAt", 0))}
-        cache[video_id] = {"url": url, "expiresAt": now + 1800}
+        cache[video_id] = {"v": 2, "url": url, "expiresAt": now + 1800}
         STREAM_CACHE_PATH.write_text(json.dumps(cache), encoding="utf-8")
     except Exception:
         pass
@@ -814,7 +814,7 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
     base_cmd = [
         ytdlp,
         "-f",
-        "bestaudio[ext=m4a]/bestaudio/best",
+        "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "-g",
         "--no-playlist",
         "--no-warnings",
@@ -822,8 +822,8 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
         "10",
     ]
 
-    # Try fast cookie-less mobile/VR clients first (avoids slow EJS/web challenge when signed in)
-    fast_cmd = base_cmd + ["--extractor-args", "youtube:player_client=android_vr,android_sdkless", watch_url]
+    # Default cookie-less yt-dlp resolves audio-only opus/m4a in ~4s without PO-token 403s
+    fast_cmd = base_cmd + [watch_url]
     last_err = "Failed to extract audio stream"
     try:
         proc = subprocess.run(fast_cmd, capture_output=True, text=True, timeout=18)
