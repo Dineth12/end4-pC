@@ -265,6 +265,7 @@ Singleton {
         if (!track || !track.videoId) return
         root._resolveNonce += 1
         const myNonce = root._resolveNonce
+        resolveProc.targetNonce = 0
         resolveProc.running = false
         resolveProc.targetNonce = myNonce
         resolveProc.targetTitle = track.title ?? ""
@@ -274,6 +275,16 @@ Singleton {
         root.duration = track.durationSec ?? 0
         resolveProc.command = ["python3", root.scriptPath, "resolve", track.videoId]
         resolveProc.running = true
+    }
+
+    function _prefetchNext() {
+        const nextIdx = root.queueIndex + 1
+        if (nextIdx < 0 || nextIdx >= root.queue.length) return
+        const nextTrack = root.queue[nextIdx]
+        if (!nextTrack || !nextTrack.videoId) return
+        if (prefetchProc.running || resolveProc.running) return
+        prefetchProc.command = ["python3", root.scriptPath, "resolve", nextTrack.videoId]
+        prefetchProc.running = true
     }
 
     function togglePlaying() {
@@ -483,12 +494,15 @@ Singleton {
         property string targetTitle: ""
         stdout: StdioCollector {
             onStreamFinished: {
-                if (resolveProc.targetNonce !== root._resolveNonce) return
+                if (resolveProc.targetNonce === 0 || resolveProc.targetNonce !== root._resolveNonce) return
                 root.resolvingStream = false
+                const trimmed = (text ?? "").trim()
+                if (!trimmed) return
                 try {
-                    const data = JSON.parse(text)
+                    const data = JSON.parse(trimmed)
                     if (data.ok && data.url) {
                         root._loadIntoBridge(data.url)
+                        root._prefetchNext()
                     } else {
                         root.errorMessage = data.error ?? "Failed to resolve stream"
                     }
@@ -497,6 +511,11 @@ Singleton {
                 }
             }
         }
+    }
+
+    Process {
+        id: prefetchProc
+        running: false
     }
 
     Process {

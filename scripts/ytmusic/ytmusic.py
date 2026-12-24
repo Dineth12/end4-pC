@@ -827,6 +827,7 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
         return {"ok": False, "error": "yt-dlp not found. Install yt-dlp to stream YouTube Music."}
 
     watch_url = f"https://music.youtube.com/watch?v={video_id}"
+    ytdlp_cache_dir = CACHE_DIR / "ytdlp-cache"
     base_cmd = [
         ytdlp,
         "-f",
@@ -835,37 +836,33 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
         "--no-playlist",
         "--no-warnings",
         "--socket-timeout",
-        "10",
+        "8",
+        "--cache-dir",
+        str(ytdlp_cache_dir),
+        "--extractor-args",
+        "youtube:player_client=tv_simply,web",
     ]
 
-    # Default cookie-less yt-dlp resolves audio-only opus/m4a in ~4s without PO-token 403s
-    fast_cmd = base_cmd + [watch_url]
-    last_err = "Failed to extract audio stream"
-    try:
-        proc = subprocess.run(fast_cmd, capture_output=True, text=True, timeout=18)
-        if proc.returncode == 0 and proc.stdout.strip():
-            stream_url = proc.stdout.strip().splitlines()[0].strip()
-            _save_stream_cache(video_id, stream_url)
-            return {"ok": True, "url": stream_url, "local": False}
-        if proc.stderr:
-            last_err = proc.stderr.strip().splitlines()[-1]
-    except subprocess.TimeoutExpired:
-        last_err = "Stream lookup timed out"
-
-    # Fallback with saved Google session (for age-restricted/private tracks)
     session_file = _ensure_session_file()
+    attempts: list[tuple[list[str], int]] = []
     if session_file.is_file():
-        cookie_cmd = base_cmd + ["--cookies", str(session_file), watch_url]
+        attempts.append((base_cmd + ["--cookies", str(session_file), watch_url], 28))
+        attempts.append((base_cmd + [watch_url], 20))
+    else:
+        attempts.append((base_cmd + [watch_url], 25))
+
+    last_err = "Failed to extract audio stream"
+    for cmd, t_sec in attempts:
         try:
-            proc2 = subprocess.run(cookie_cmd, capture_output=True, text=True, timeout=20)
-            if proc2.returncode == 0 and proc2.stdout.strip():
-                stream_url = proc2.stdout.strip().splitlines()[0].strip()
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=t_sec)
+            if proc.returncode == 0 and proc.stdout.strip():
+                stream_url = proc.stdout.strip().splitlines()[0].strip()
                 _save_stream_cache(video_id, stream_url)
                 return {"ok": True, "url": stream_url, "local": False}
-            if proc2.stderr:
-                last_err = proc2.stderr.strip().splitlines()[-1]
+            if proc.stderr:
+                last_err = proc.stderr.strip().splitlines()[-1]
         except subprocess.TimeoutExpired:
-            last_err = "Session stream lookup timed out"
+            last_err = "Stream lookup timed out"
 
     return {"ok": False, "error": last_err}
 
