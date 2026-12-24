@@ -921,7 +921,7 @@ Singleton {
                     property string artShape: "Oval"
                     property bool showLyrics: true
                     property bool shapeArt: false
-                    property bool blurredBackground: true
+                    property bool blurredBackground: false
                 }
                 
                 property JsonObject ai: JsonObject {

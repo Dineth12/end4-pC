@@ -208,7 +208,7 @@ Item {
                 StyledToolTip {
                     text: YouTubeMusic.account?.loggedIn
                         ? (YouTubeMusic.account?.name || Translation.tr("YouTube Music Account"))
-                        : Translation.tr("YouTube Music Account & Sync")
+                        : Translation.tr("Sign in with Google")
                 }
 
                 YtmAccountDialog {
@@ -311,10 +311,10 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: false
-            visible: YouTubeMusic.errorMessage !== "" || YouTubeMusic.resolvingStream
+            visible: YouTubeMusic.errorMessage !== "" || YouTubeMusic.resolvingStream || YouTubeMusic.importingAuth
             implicitHeight: statusRow.implicitHeight + 12
             radius: Appearance.rounding.normal
-            color: YouTubeMusic.resolvingStream
+            color: (YouTubeMusic.resolvingStream || YouTubeMusic.importingAuth)
                 ? ColorUtils.transparentize(Appearance.colors.colPrimaryContainer, 0.4)
                 : ColorUtils.transparentize(Appearance.colors.colErrorContainer ?? Appearance.colors.colLayer2, 0.3)
 
@@ -325,16 +325,18 @@ Item {
                 spacing: 8
 
                 MaterialSymbol {
-                    text: YouTubeMusic.resolvingStream ? "hourglass_top" : "info"
+                    text: YouTubeMusic.importingAuth ? "login" : (YouTubeMusic.resolvingStream ? "hourglass_top" : "info")
                     iconSize: 16
-                    color: YouTubeMusic.resolvingStream ? Appearance.colors.colPrimary : Appearance.colors.colError
+                    color: (YouTubeMusic.resolvingStream || YouTubeMusic.importingAuth) ? Appearance.colors.colPrimary : Appearance.colors.colError
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: YouTubeMusic.resolvingStream
-                        ? Translation.tr("Loading audio stream...")
-                        : YouTubeMusic.errorMessage
+                    text: YouTubeMusic.importingAuth
+                        ? Translation.tr("Complete Google sign-in in the browser window...")
+                        : (YouTubeMusic.resolvingStream
+                            ? Translation.tr("Loading audio stream...")
+                            : YouTubeMusic.errorMessage)
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colOnLayer0
                     wrapMode: Text.WordWrap
@@ -495,6 +497,41 @@ Item {
                     id: feedCol
                     width: feedFlick.width
                     spacing: 14
+
+                    // ── Quick Google Sign-In prompt when signed out ──
+                    RippleButton {
+                        visible: root.activeSection === "all" && !(YouTubeMusic.account?.loggedIn ?? false)
+                        Layout.fillWidth: true
+                        implicitHeight: 46
+                        buttonRadius: Appearance.rounding.normal
+                        colBackground: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer, 0.35)
+                        colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer, 0.15)
+                        enabled: !YouTubeMusic.importingAuth
+                        onClicked: YouTubeMusic.signInWithGoogle(false)
+
+                        contentItem: RowLayout {
+                            spacing: 10
+                            MaterialSymbol {
+                                text: "account_circle"
+                                iconSize: 22
+                                fill: 1
+                                color: Appearance.colors.colPrimary
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Sign in with Google for your mixes & playlists")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnLayer0
+                                elide: Text.ElideRight
+                            }
+                            MaterialSymbol {
+                                text: "open_in_new"
+                                iconSize: 16
+                                color: Appearance.colors.colPrimary
+                            }
+                        }
+                    }
 
                     // ── Listen Again (Horizontal mobile shelf) ──
                     ColumnLayout {

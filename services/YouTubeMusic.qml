@@ -30,7 +30,6 @@ Singleton {
         name: "",
         handle: "",
         avatar: "",
-        hasCookies: false,
         ytdlpPath: "",
         mpvPath: "",
         hasYtmRs: false
@@ -336,26 +335,20 @@ Singleton {
         }
     }
 
-    function importBrowserCookies(browserName) {
+    function signInWithGoogle(fresh) {
         if (authProc.running) return
         root.importingAuth = true
         root.errorMessage = ""
-        authProc.command = ["python3", root.scriptPath, "import-browser", browserName]
+        authProc.command = fresh
+            ? ["python3", root.scriptPath, "login", "--fresh"]
+            : ["python3", root.scriptPath, "login"]
         authProc.running = true
-    }
-
-    function saveCookiesText(rawText) {
-        if (cookieSaveProc.running) return
-        root.importingAuth = true
-        root.errorMessage = ""
-        cookieSaveProc.cookiePayload = rawText
-        cookieSaveProc.stdinEnabled = true
-        cookieSaveProc.running = true
     }
 
     function logout() {
         if (authProc.running) return
         root.importingAuth = true
+        root.errorMessage = ""
         authProc.command = ["python3", root.scriptPath, "logout"]
         authProc.running = true
     }
@@ -516,40 +509,11 @@ Singleton {
                     if (data.ok) {
                         if (data.account) root.account = data.account
                         root.refreshHome()
-                    } else {
-                        root.errorMessage = data.error ?? "Account update failed"
+                    } else if (!data.cancelled) {
+                        root.errorMessage = data.error ?? "Google sign-in failed"
                     }
                 } catch (e) {
-                    root.errorMessage = "Account update failed"
-                }
-            }
-        }
-    }
-
-    Process {
-        id: cookieSaveProc
-        property string cookiePayload: ""
-        command: ["python3", root.scriptPath, "save-cookies"]
-        stdinEnabled: true
-        onRunningChanged: {
-            if (cookieSaveProc.running) {
-                cookieSaveProc.write(cookieSaveProc.cookiePayload)
-                cookieSaveProc.stdinEnabled = false
-            }
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.importingAuth = false
-                try {
-                    const data = JSON.parse(text)
-                    if (data.ok) {
-                        if (data.account) root.account = data.account
-                        root.refreshHome()
-                    } else {
-                        root.errorMessage = data.error ?? "Failed to save cookies"
-                    }
-                } catch (e) {
-                    root.errorMessage = "Failed to save cookies"
+                    root.errorMessage = "Google sign-in failed"
                 }
             }
         }

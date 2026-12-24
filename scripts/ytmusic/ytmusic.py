@@ -33,7 +33,10 @@ CLIENT_CONTEXT = {
 }
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "quickshell" / "ytmusic"
-COOKIES_PATH = CACHE_DIR / "cookies.txt"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "quickshell" / "ytmusic"
+SESSION_PATH = STATE_DIR / "session.txt"
+LEGACY_COOKIES_PATH = CACHE_DIR / "cookies.txt"
+WEB_PROFILE_DIR = STATE_DIR / "webprofile"
 HOME_CACHE_PATH = CACHE_DIR / "home_cache.json"
 STREAM_CACHE_PATH = CACHE_DIR / "stream_cache.json"
 YTM_RS_DIR = Path.home() / ".local" / "share" / "ytm-rs"
@@ -58,13 +61,27 @@ def find_ytdlp() -> str | None:
     return None
 
 
+def _ensure_session_file() -> Path:
+    """Migrate legacy cache cookies to persistent state directory if needed."""
+    if not SESSION_PATH.is_file() and LEGACY_COOKIES_PATH.is_file():
+        try:
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            SESSION_PATH.write_text(LEGACY_COOKIES_PATH.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
+            os.chmod(SESSION_PATH, 0o600)
+            LEGACY_COOKIES_PATH.unlink(missing_ok=True)
+        except Exception:
+            return LEGACY_COOKIES_PATH
+    return SESSION_PATH
+
+
 def load_cookies() -> dict[str, str]:
-    """Load YouTube Music cookies from Netscape cookies.txt."""
-    if not COOKIES_PATH.is_file():
+    """Load persisted YouTube Music Google session cookies."""
+    session_file = _ensure_session_file()
+    if not session_file.is_file():
         return {}
     cookies: dict[str, str] = {}
     try:
-        jar = http.cookiejar.MozillaCookieJar(str(COOKIES_PATH))
+        jar = http.cookiejar.MozillaCookieJar(str(session_file))
         jar.load(ignore_discard=True, ignore_expires=True)
         for c in jar:
             if "youtube.com" in c.domain or "google.com" in c.domain:
@@ -72,7 +89,7 @@ def load_cookies() -> dict[str, str]:
     except Exception:
         # Fallback simple TSV parser
         try:
-            for line in COOKIES_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+            for line in session_file.read_text(encoding="utf-8", errors="ignore").splitlines():
                 if not line or line.startswith("#"):
                     continue
                 parts = line.split("\t")
@@ -544,7 +561,6 @@ def cmd_account() -> dict[str, Any]:
             acc = parse_account_menu(raw)
         except Exception as exc:
             acc["error"] = str(exc)
-    acc["hasCookies"] = bool(cookies)
     acc["ytdlpPath"] = find_ytdlp() or ""
     acc["mpvPath"] = shutil.which("mpv") or ""
     acc["hasYtmRs"] = (YTM_RS_DIR / "home.json").is_file()
@@ -836,9 +852,10 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
     except subprocess.TimeoutExpired:
         last_err = "Stream lookup timed out"
 
-    # Fallback with user cookies (for age-restricted/private tracks)
-    if COOKIES_PATH.is_file():
-        cookie_cmd = base_cmd + ["--cookies", str(COOKIES_PATH), watch_url]
+    # Fallback with saved Google session (for age-restricted/private tracks)
+    session_file = _ensure_session_file()
+    if session_file.is_file():
+        cookie_cmd = base_cmd + ["--cookies", str(session_file), watch_url]
         try:
             proc2 = subprocess.run(cookie_cmd, capture_output=True, text=True, timeout=20)
             if proc2.returncode == 0 and proc2.stdout.strip():
@@ -848,75 +865,41 @@ def cmd_resolve(video_id: str) -> dict[str, Any]:
             if proc2.stderr:
                 last_err = proc2.stderr.strip().splitlines()[-1]
         except subprocess.TimeoutExpired:
-            last_err = "Cookie stream lookup timed out"
+            last_err = "Session stream lookup timed out"
 
     return {"ok": False, "error": last_err}
 
 
-def cmd_import_browser(browser: str) -> dict[str, Any]:
-    """Export YouTube Music cookies from a local browser using yt-dlp."""
-    ytdlp = find_ytdlp()
-    if not ytdlp:
-        return {"ok": False, "error": "yt-dlp not found; cannot extract browser cookies automatically."}
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    tmp_cookies = CACHE_DIR / "cookies.tmp.txt"
-    cmd = [
-        ytdlp,
-        "--cookies-from-browser",
-        browser.strip().lower(),
-        "--cookies",
-        str(tmp_cookies),
-        "--skip-download",
-        "--no-warnings",
-        "--quiet",
-        "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
-    if not tmp_cookies.is_file():
-        err = (proc.stderr or "Browser cookie import failed").strip().splitlines()
-        return {"ok": False, "error": err[-1] if err else "Browser cookie import failed"}
-
-    os.chmod(tmp_cookies, 0o600)
-    tmp_cookies.replace(COOKIES_PATH)
-    acc = cmd_account()
-    return {"ok": True, "account": acc}
-
-
-def cmd_save_cookies(raw_text: str) -> dict[str, Any]:
-    """Save pasted Cookie header or Netscape cookies.txt into secured cache file."""
-    raw_text = raw_text.strip()
-    if not raw_text:
-        return {"ok": False, "error": "Empty cookie input"}
-
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    if "# Netscape HTTP Cookie File" in raw_text or "\t" in raw_text:
-        COOKIES_PATH.write_text(raw_text + "\n", encoding="utf-8")
-    else:
-        # Convert Cookie header (`k1=v1; k2=v2`) into Netscape cookies.txt
-        if raw_text.lower().startswith("cookie:"):
-            raw_text = raw_text.split(":", 1)[1].strip()
-        lines = ["# Netscape HTTP Cookie File"]
-        exp = str(int(time.time()) + 365 * 24 * 3600)
-        for pair in raw_text.split(";"):
-            pair = pair.strip()
-            if "=" not in pair:
-                continue
-            name, val = pair.split("=", 1)
-            name = name.strip()
-            val = val.strip()
-            secure = "TRUE" if name.startswith("__Secure-") else "FALSE"
-            lines.append(f".youtube.com\tTRUE\t/\t{secure}\t{exp}\t{name}\t{val}")
-        COOKIES_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    os.chmod(COOKIES_PATH, 0o600)
-    acc = cmd_account()
-    return {"ok": True, "account": acc}
+def cmd_login(fresh: bool = False) -> dict[str, Any]:
+    """Launch interactive browser Google Sign-In window and save persistent session."""
+    login_script = Path(__file__).with_name("google_login.py")
+    cmd = [sys.executable, str(login_script)]
+    if fresh:
+        cmd.append("--fresh")
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    raw = (proc.stdout or "").strip().splitlines()
+    if not raw:
+        err = (proc.stderr or "Google sign-in failed").strip().splitlines()
+        return {"ok": False, "error": err[-1] if err else "Google sign-in failed"}
+    try:
+        res = json.loads(raw[-1])
+    except Exception:
+        return {"ok": False, "error": "Invalid sign-in helper response"}
+    if not res.get("ok"):
+        return res
+    return {"ok": True, "account": cmd_account()}
 
 
 def cmd_logout() -> dict[str, Any]:
-    """Remove saved YouTube Music cookies."""
-    if COOKIES_PATH.is_file():
-        COOKIES_PATH.unlink()
+    """Clear persisted YouTube Music Google session."""
+    for p in (SESSION_PATH, LEGACY_COOKIES_PATH):
+        if p.is_file():
+            p.unlink()
+    if WEB_PROFILE_DIR.exists():
+        shutil.rmtree(WEB_PROFILE_DIR, ignore_errors=True)
+    chrome_prof = STATE_DIR / "chrome-login-profile"
+    if chrome_prof.exists():
+        shutil.rmtree(chrome_prof, ignore_errors=True)
     return {"ok": True, "account": cmd_account()}
 
 
@@ -945,12 +928,9 @@ def main() -> int:
         elif cmd == "resolve":
             vid = sys.argv[2] if len(sys.argv) > 2 else ""
             out = cmd_resolve(vid)
-        elif cmd == "import-browser":
-            browser = sys.argv[2] if len(sys.argv) > 2 else "firefox"
-            out = cmd_import_browser(browser)
-        elif cmd == "save-cookies":
-            raw = sys.stdin.read()
-            out = cmd_save_cookies(raw)
+        elif cmd == "login":
+            fresh = "--fresh" in sys.argv[2:]
+            out = cmd_login(fresh=fresh)
         elif cmd == "logout":
             out = cmd_logout()
         else:
